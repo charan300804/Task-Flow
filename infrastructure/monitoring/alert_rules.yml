@@ -1,0 +1,63 @@
+groups:
+  - name: taskflow_alerts
+    interval: 15s
+    rules:
+      - alert: TaskFlowHighQueueDepth
+        expr: sum(taskflow_queue_depth{queue_name!="delayed"}) > 50
+        for: 1m
+        labels:
+          severity: warning
+          service: taskflow
+        annotations:
+          summary: "TaskFlow queue depth exceeds threshold"
+          description: "Total active Redis queue depth is {{ $value }} jobs (> 50) for more than 1 minute."
+
+      - alert: TaskFlowQueueLagHigh
+        expr: taskflow_oldest_queued_job_age_seconds > 60
+        for: 1m
+        labels:
+          severity: critical
+          service: taskflow
+        annotations:
+          summary: "TaskFlow queue lag exceeds 60 seconds"
+          description: "Oldest queued job has been waiting {{ $value }}s (> 60s) without worker pickup."
+
+      - alert: TaskFlowWorkerCrashDetected
+        expr: taskflow_workers_unhealthy > 0
+        for: 30s
+        labels:
+          severity: critical
+          service: taskflow
+        annotations:
+          summary: "TaskFlow unhealthy/crashed worker detected"
+          description: "{{ $value }} worker node(s) failed heartbeat checks and transitioned to UNHEALTHY."
+
+      - alert: TaskFlowNoActiveWorkers
+        expr: taskflow_workers_active == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: taskflow
+        annotations:
+          summary: "No active TaskFlow workers available"
+          description: "Active worker count has dropped to 0 for over 1 minute; queued jobs cannot be processed."
+
+      - alert: TaskFlowDLQGrowth
+        expr: delta(taskflow_dlq_jobs[5m]) > 0 or increase(taskflow_dlq_entered_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          service: taskflow
+        annotations:
+          summary: "TaskFlow Dead-Letter Queue is growing"
+          description: "New jobs have entered DEAD_LETTER status in the last 5 minutes."
+
+      - alert: TaskFlowDLQThresholdExceeded
+        expr: taskflow_dlq_jobs >= 5
+        for: 1m
+        labels:
+          severity: critical
+          service: taskflow
+        annotations:
+          summary: "TaskFlow Dead-Letter Queue threshold exceeded"
+          description: "{{ $value }} jobs are currently quarantined in DEAD_LETTER state (>= 5)."

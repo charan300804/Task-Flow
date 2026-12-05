@@ -27,8 +27,24 @@ if HAS_PROMETHEUS:
     JOBS_SUBMITTED_TOTAL = Counter("taskflow_jobs_submitted_total", "Total jobs submitted", ["job_type"])
     JOBS_COMPLETED_TOTAL = Counter("taskflow_jobs_completed_total", "Total jobs completed", ["job_type", "status"])
     WORKERS_ACTIVE_GAUGE = Gauge("taskflow_workers_active", "Number of active workers")
+    WORKERS_UNHEALTHY_GAUGE = Gauge("taskflow_workers_unhealthy", "Number of unhealthy or crashed workers")
     QUEUE_DEPTH_GAUGE = Gauge("taskflow_queue_depth", "Depth of job queue", ["queue_name"])
+    QUEUE_LAG_SECONDS_GAUGE = Gauge("taskflow_oldest_queued_job_age_seconds", "Age in seconds of oldest queued job")
+    DLQ_JOBS_GAUGE = Gauge("taskflow_dlq_jobs", "Number of jobs currently in DEAD_LETTER state")
+    DLQ_ENTERED_TOTAL = Counter("taskflow_dlq_entered_total", "Total jobs moved to DEAD_LETTER queue")
+    JOBS_BY_STATUS_GAUGE = Gauge("taskflow_jobs_by_status", "Current number of jobs by status", ["status"])
     JOB_EXECUTION_DURATION = Histogram("taskflow_job_execution_seconds", "Histogram of job execution duration in seconds", ["job_type"])
+else:
+    JOBS_SUBMITTED_TOTAL = None
+    JOBS_COMPLETED_TOTAL = None
+    WORKERS_ACTIVE_GAUGE = None
+    WORKERS_UNHEALTHY_GAUGE = None
+    QUEUE_DEPTH_GAUGE = None
+    QUEUE_LAG_SECONDS_GAUGE = None
+    DLQ_JOBS_GAUGE = None
+    DLQ_ENTERED_TOTAL = None
+    JOBS_BY_STATUS_GAUGE = None
+    JOB_EXECUTION_DURATION = None
 
 @router.get("/overview", response_model=SystemMetricsResponse)
 async def get_overview_metrics(
@@ -128,6 +144,49 @@ async def get_overview_metrics(
     }
 
 @router.get("/prometheus")
-async def prometheus_metrics():
-    """Expose Prometheus formatted metrics endpoint."""
+async def prometheus_metrics(
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+):
+    """Expose Prometheus formatted metrics endpoint with live DB/Redis gauges."""
+    if HAS_PROMETHEUS:
+        try:
+            status_res = await db.execute(select(Job.status, func.count(Job.id)).group_by(Job.status))
+            status_map = {
+                row[0].value if hasattr(row[0], "value") else str(row[0]): row[1]
+                for row in status_res.all()
+            }
+            for st in JobStatus:
+                JOBS_BY_STATUS_GAUGE.labels(status=st.value).set(status_map.get(st.value, 0))
+            DLQ_JOBS_GAUGE.set(status_map.get(JobStatus.DEAD_LETTER.value, 0))
+
+            oldest_res = await db.execute(
+                select(func.min(Job.created_at)).where(Job.status == JobStatus.QUEUED)
+            )
+            oldest_queued_at = oldest_res.scalar_one_or_none()
+            if oldest_queued_at is not None:
+                if oldest_queued_at.tzinfo is None:
+                    oldest_queued_at = oldest_queued_at.replace(tzinfo=timezone.utc)
+                lag_seconds = max(0.0, (datetime.now(timezone.utc) - oldest_queued_at).total_seconds())
+            else:
+                lag_seconds = 0.0
+            QUEUE_LAG_SECONDS_GAUGE.set(lag_seconds)
+
+            worker_res = await db.execute(select(Worker.status, func.count(Worker.id)).group_by(Worker.status))
+            worker_map = {
+                row[0].value if hasattr(row[0], "value") else str(row[0]): row[1]
+                for row in worker_res.all()
+            }
+            WORKERS_ACTIVE_GAUGE.set(worker_map.get("IDLE", 0) + worker_map.get("BUSY", 0))
+            WORKERS_UNHEALTHY_GAUGE.set(worker_map.get("UNHEALTHY", 0))
+        except Exception:
+            pass
+
+        try:
+            queue_lengths = await QueueService(redis).get_queue_lengths()
+            for q_name, q_len in queue_lengths.items():
+                QUEUE_DEPTH_GAUGE.labels(queue_name=q_name).set(q_len)
+        except Exception:
+            pass
+
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)

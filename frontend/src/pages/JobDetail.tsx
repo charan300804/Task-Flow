@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Clock, Server, FileText, Download, RotateCcw, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Clock, FileText, Download, RotateCcw, AlertTriangle, CheckCircle2, GitBranch, ArrowRight } from 'lucide-react';
 import { jobsApi } from '../services/api';
 import { Job } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
@@ -115,6 +115,93 @@ export const JobDetail: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* DAG Workflow Lineage */}
+      {(job.workflow_id || (job.upstream_jobs && job.upstream_jobs.length > 0) || (job.downstream_jobs && job.downstream_jobs.length > 0)) && (
+        <div className="p-5 rounded-2xl bg-dark-800/80 border border-dark-700/80 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <h3 className="font-bold text-white text-sm flex items-center space-x-2">
+              <GitBranch className="w-4 h-4 text-indigo-400" />
+              <span>DAG Workflow Dependencies</span>
+              {job.step_name && (
+                <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-mono text-xs">
+                  {job.step_name}
+                </span>
+              )}
+            </h3>
+            {job.workflow_id && (
+              <Link to="/workflows" className="text-xs font-mono text-indigo-400 hover:underline">
+                Workflow: {job.workflow_id}
+              </Link>
+            )}
+          </div>
+
+          <div className="flex flex-col md:flex-row items-stretch md:items-center gap-4">
+            {/* Upstream Parents */}
+            <div className="flex-1 p-3 rounded-xl bg-dark-900/60 border border-dark-700 space-y-2">
+              <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                Upstream Parents ({job.upstream_jobs?.length || 0})
+              </div>
+              {!job.upstream_jobs || job.upstream_jobs.length === 0 ? (
+                <div className="text-xs text-slate-500">Root node (no upstream dependencies)</div>
+              ) : (
+                <div className="space-y-1.5">
+                  {job.upstream_jobs.map((up) => (
+                    <Link
+                      key={up.id}
+                      to={`/jobs/${up.id}`}
+                      className="flex items-center justify-between p-2 rounded-lg bg-dark-800 hover:bg-dark-700/70 border border-dark-700 text-xs"
+                    >
+                      <span className="font-mono text-slate-200 truncate mr-2">
+                        {up.step_name || up.job_type} ({up.id.slice(0, 8)})
+                      </span>
+                      <StatusBadge status={up.status} />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <ArrowRight className="w-5 h-5 text-slate-500 self-center shrink-0 hidden md:block" />
+
+            {/* Current Job */}
+            <div className="p-3 rounded-xl bg-indigo-600/10 border border-indigo-500/40 space-y-1 min-w-[190px]">
+              <div className="text-[11px] uppercase tracking-wider text-indigo-300 font-semibold">
+                Current Stage
+              </div>
+              <div className="text-xs font-bold text-white">{job.step_name || job.job_type}</div>
+              <StatusBadge status={job.status} />
+            </div>
+
+            <ArrowRight className="w-5 h-5 text-slate-500 self-center shrink-0 hidden md:block" />
+
+            {/* Downstream Children */}
+            <div className="flex-1 p-3 rounded-xl bg-dark-900/60 border border-dark-700 space-y-2">
+              <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                Downstream Children ({job.downstream_jobs?.length || 0})
+              </div>
+              {!job.downstream_jobs || job.downstream_jobs.length === 0 ? (
+                <div className="text-xs text-slate-500">Leaf node (no downstream dependents)</div>
+              ) : (
+                <div className="space-y-1.5">
+                  {job.downstream_jobs.map((down) => (
+                    <Link
+                      key={down.id}
+                      to={`/jobs/${down.id}`}
+                      className="flex items-center justify-between p-2 rounded-lg bg-dark-800 hover:bg-dark-700/70 border border-dark-700 text-xs"
+                    >
+                      <span className="font-mono text-slate-200 truncate mr-2">
+                        {down.step_name || down.job_type} ({down.id.slice(0, 8)})
+                      </span>
+                      <StatusBadge status={down.status} />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Grid for Payload and Results */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

@@ -1,5 +1,14 @@
 import axios from 'axios';
-import { Job, JobCreate, WorkerNode, Schedule, ScheduleCreate, SystemMetricsResponse } from '../types';
+import {
+  Job,
+  JobCreate,
+  WorkerNode,
+  Schedule,
+  ScheduleCreate,
+  SystemMetricsResponse,
+  WorkflowCreate,
+  WorkflowResponse,
+} from '../types';
 
 const API_BASE = '/api';
 
@@ -75,7 +84,30 @@ export const jobsApi = {
   getJobResult: async (id: string) => {
     const res = await api.get(`/jobs/${id}/result`);
     return res.data;
-  }
+  },
+  getJobDag: async (id: string) => {
+    const res = await api.get(`/jobs/${id}/dag`);
+    return res.data;
+  },
+  addJobDependency: async (id: string, parentJobId: string) => {
+    const res = await api.post(`/jobs/${id}/dependencies`, { parent_job_id: parentJobId });
+    return res.data;
+  },
+};
+
+export const workflowsApi = {
+  getWorkflows: async (): Promise<WorkflowResponse[]> => {
+    const res = await api.get('/workflows');
+    return res.data;
+  },
+  getWorkflow: async (workflowId: string): Promise<WorkflowResponse> => {
+    const res = await api.get(`/workflows/${workflowId}`);
+    return res.data;
+  },
+  createWorkflow: async (data: WorkflowCreate): Promise<WorkflowResponse> => {
+    const res = await api.post('/workflows', data);
+    return res.data;
+  },
 };
 
 export const workersApi = {

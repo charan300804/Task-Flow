@@ -3,6 +3,7 @@ import sys
 import time
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 try:
     from croniter import croniter
     HAS_CRONITER = True
@@ -17,7 +18,12 @@ from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.redis import get_async_redis_client
 from app.services.queue_service import QueueService
-from app.models import Worker, Job, Schedule, WorkerStatus, JobStatus, JobType
+from app.services.dag_service import (
+    TERMINAL_FAILURE_STATUSES,
+    propagate_upstream_failure_async,
+    _enqueue_ready_job_async,
+)
+from app.models import Worker, Job, JobDependency, Schedule, WorkerStatus, JobStatus, JobType
 from sqlalchemy import select, update, or_
 
 logging.basicConfig(
@@ -140,12 +146,51 @@ class SchedulerMonitor:
                             logger.info(f"Re-enqueued orphan job {job.id} for retry #{job.retry_count}.")
                         else:
                             job.status = JobStatus.DEAD_LETTER
+                            job.completed_at = now
+                            await propagate_upstream_failure_async(db, str(job.id), JobStatus.DEAD_LETTER)
                             logger.error(f"Orphan job {job.id} retries exhausted. Moved to DEAD_LETTER.")
 
                     w.current_job_id = None
 
             await db.commit()
             await redis_client.aclose()
+
+    async def reconcile_dag_dependencies(self):
+        """Safety pass to enqueue PENDING DAG jobs whose parents all succeeded or block failed ones."""
+        async with AsyncSessionLocal() as db:
+            now = datetime.now(timezone.utc)
+            res = await db.execute(select(Job).where(Job.status == JobStatus.PENDING))
+            pending_jobs = list(res.scalars().all())
+            if not pending_jobs:
+                return
+
+            redis_client = get_async_redis_client()
+            queue_service = QueueService(redis_client)
+
+            try:
+                for job in pending_jobs:
+                    if job.scheduled_at and job.scheduled_at > now:
+                        continue
+
+                    parent_res = await db.execute(
+                        select(Job)
+                        .join(JobDependency, JobDependency.parent_job_id == Job.id)
+                        .where(JobDependency.child_job_id == str(job.id))
+                    )
+                    parents = list(parent_res.scalars().all())
+                    if not parents:
+                        continue
+
+                    failed_parent = next((p for p in parents if p.status in TERMINAL_FAILURE_STATUSES), None)
+                    if failed_parent:
+                        await propagate_upstream_failure_async(db, str(failed_parent.id), failed_parent.status)
+                    elif all(p.status == JobStatus.SUCCESS for p in parents):
+                        await _enqueue_ready_job_async(job, queue_service, now)
+                        logger.info(f"Reconciler enqueued DAG job {job.id} after all parents succeeded.")
+
+                await db.commit()
+            finally:
+                await redis_client.aclose()
 
     async def start(self):
         """Run monitor loop continuously."""
@@ -155,6 +200,7 @@ class SchedulerMonitor:
                 await self.check_scheduled_cron_jobs()
                 await self.process_delayed_queue()
                 await self.detect_unhealthy_workers()
+                await self.reconcile_dag_dependencies()
             except Exception as e:
                 logger.error(f"Error in monitor main loop: {e}")
             

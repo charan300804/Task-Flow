@@ -1,12 +1,16 @@
 import os
 from typing import List
-from pydantic import Field
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "TaskFlow"
     API_V1_STR: str = "/api"
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "super-secret-taskflow-jwt-key-change-in-production-32bytes")
+    ENVIRONMENT: str = "development"
+    SECRET_KEY: str = (
+        os.getenv("SECRET_KEY")
+        or os.getenv("JWT_SECRET")
+        or "super-secret-taskflow-jwt-key-change-in-production-32bytes"
+    )
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 1 day
 
@@ -45,6 +49,11 @@ class Settings(BaseSettings):
     MINIO_BUCKET_NAME: str = os.getenv("MINIO_BUCKET_NAME", "taskflow-artifacts")
 
     # Worker Settings
+    WORKER_ID: str = os.getenv("WORKER_ID", "")
+    WORKER_CAPABILITIES: str = os.getenv(
+        "WORKER_CAPABILITIES",
+        "GENERIC,PYTHON_TASK,ML_PREDICTION,DATA_PROCESSING",
+    )
     WORKER_HEARTBEAT_INTERVAL_SECONDS: int = 5
     WORKER_UNHEALTHY_THRESHOLD_SECONDS: int = 15
     DEFAULT_JOB_TIMEOUT_SECONDS: int = 300
@@ -54,8 +63,10 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173", "http://localhost:8000", "*"]
 
-    class Config:
-        case_sensitive = True
-        env_file = ".env"
+    model_config = SettingsConfigDict(
+        case_sensitive=True,
+        env_file=".env",
+        extra="ignore",
+    )
 
 settings = Settings()

@@ -10,6 +10,7 @@ import { Workers } from './pages/Workers';
 import { Schedules } from './pages/Schedules';
 import { DeadLetter } from './pages/DeadLetter';
 import { MetricsPage } from './pages/Metrics';
+import { Workflows } from './pages/Workflows';
 
 export const App: React.FC = () => {
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
@@ -47,6 +48,7 @@ export const App: React.FC = () => {
               <Route path="/" element={<Dashboard refreshTrigger={refreshTrigger} />} />
               <Route path="/jobs" element={<JobsList refreshTrigger={refreshTrigger} />} />
               <Route path="/jobs/:id" element={<JobDetail />} />
+              <Route path="/workflows" element={<Workflows refreshTrigger={refreshTrigger} />} />
               <Route path="/workers" element={<Workers refreshTrigger={refreshTrigger} />} />
               <Route path="/schedules" element={<Schedules refreshTrigger={refreshTrigger} />} />
               <Route path="/dead-letter" element={<DeadLetter refreshTrigger={refreshTrigger} />} />

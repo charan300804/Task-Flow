@@ -90,6 +90,40 @@ class SyncQueueService:
     def __init__(self, redis_client: sync_redis.Redis):
         self.redis = redis_client
 
+    def _get_queue_key(self, priority: int, job_type: str) -> str:
+        if job_type == "ML_PREDICTION":
+            return QUEUE_ML
+        if priority >= 9:
+            return QUEUE_CRITICAL
+        elif priority >= 7:
+            return QUEUE_HIGH
+        elif priority >= 4:
+            return QUEUE_DEFAULT
+        return QUEUE_LOW
+
+    def enqueue_job(self, job_id: str, priority: int, job_type: str) -> bool:
+        """Push a ready job into the appropriate Redis queue synchronously."""
+        queue_key = self._get_queue_key(priority, job_type)
+        job_data = {
+            "id": str(job_id),
+            "priority": priority,
+            "job_type": job_type,
+            "enqueued_at": time.time(),
+        }
+        self.redis.lpush(queue_key, json.dumps(job_data))
+        logger.info(f"Enqueued job {job_id} into {queue_key} with priority {priority}")
+        return True
+
+    def enqueue_delayed_job(self, job_id: str, priority: int, job_type: str, execute_at_timestamp: float) -> bool:
+        """Add job to delayed sorted set synchronously."""
+        job_data = {
+            "id": str(job_id),
+            "priority": priority,
+            "job_type": job_type,
+        }
+        self.redis.zadd(QUEUE_DELAYED, {json.dumps(job_data): execute_at_timestamp})
+        return True
+
     def _get_queues_for_worker(self, capabilities: List[str]) -> List[str]:
         """Order queues based on worker capabilities and priority."""
         queues = []

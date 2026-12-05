@@ -12,6 +12,9 @@ class JobCreate(BaseModel):
     timeout_seconds: int = Field(default=300, ge=5, le=3600)
     scheduled_at: Optional[datetime] = None
     idempotency_key: Optional[str] = None
+    depends_on: List[str] = Field(default_factory=list, description="Parent job IDs that must succeed first")
+    workflow_id: Optional[str] = None
+    step_name: Optional[str] = Field(default=None, max_length=120)
 
 class JobAttemptResponse(BaseModel):
     id: Union[UUID, str]
@@ -22,6 +25,17 @@ class JobAttemptResponse(BaseModel):
     status: JobStatus
     error_message: Optional[str] = None
     execution_time_ms: Optional[int] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+class JobDependencyAdd(BaseModel):
+    parent_job_id: str = Field(..., min_length=1, max_length=36)
+
+class JobSummaryRef(BaseModel):
+    id: str
+    step_name: Optional[str] = None
+    job_type: JobType
+    status: JobStatus
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -42,11 +56,23 @@ class JobResponse(BaseModel):
     result_location: Optional[str] = None
     error_message: Optional[str] = None
     idempotency_key: Optional[str] = None
+    workflow_id: Optional[str] = None
+    step_name: Optional[str] = None
+    depends_on: List[str] = Field(default_factory=list)
+    downstream_job_ids: List[str] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
 class JobDetailResponse(JobResponse):
     attempts: List[JobAttemptResponse] = []
+    upstream_jobs: List[JobSummaryRef] = []
+    downstream_jobs: List[JobSummaryRef] = []
+
+class JobDagResponse(BaseModel):
+    job_id: str
+    workflow_id: Optional[str] = None
+    upstream_jobs: List[JobSummaryRef] = []
+    downstream_jobs: List[JobSummaryRef] = []
 
 class JobListResponse(BaseModel):
     items: List[JobResponse]

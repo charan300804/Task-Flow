@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.database import async_engine, Base, AsyncSessionLocal
 from app.core.security import get_password_hash
 from app.models import User, UserRole
-from app.api import auth, jobs, results, workers, schedules, metrics, admin
+from app.api import auth, jobs, results, workers, schedules, metrics, admin, workflows
 
 logging.basicConfig(
     level=logging.INFO,
@@ -76,6 +76,7 @@ app.add_middleware(
 # Include Routers
 app.include_router(auth.router)
 app.include_router(jobs.router)
+app.include_router(workflows.router)
 app.include_router(results.router)
 app.include_router(workers.router)
 app.include_router(schedules.router)

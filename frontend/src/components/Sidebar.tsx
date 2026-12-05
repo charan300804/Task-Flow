@@ -1,11 +1,12 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, ListFilter, Server, Calendar, AlertOctagon, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, ListFilter, GitBranch, Server, Calendar, AlertOctagon, BarChart3 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
   const navItems = [
     { to: '/', label: 'Overview Dashboard', icon: LayoutDashboard },
     { to: '/jobs', label: 'Jobs Explorer', icon: ListFilter },
+    { to: '/workflows', label: 'DAG Workflows', icon: GitBranch },
     { to: '/workers', label: 'Worker Nodes', icon: Server },
     { to: '/schedules', label: 'Cron Schedules', icon: Calendar },
     { to: '/dead-letter', label: 'Dead Letter Queue', icon: AlertOctagon },

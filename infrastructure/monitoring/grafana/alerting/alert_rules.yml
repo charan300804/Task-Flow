@@ -1,0 +1,109 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: TaskFlow Operational Alerts
+    folder: TaskFlow Alerts
+    interval: 30s
+    rules:
+      - uid: taskflow-queue-lag
+        title: Queue Lag High (> 60s)
+        condition: C
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              expr: taskflow_oldest_queued_job_age_seconds
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [60]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+              expression: A
+              type: threshold
+              refId: C
+        for: 1m
+        annotations:
+          summary: "TaskFlow queue lag exceeds 60 seconds"
+        labels:
+          severity: critical
+
+      - uid: taskflow-worker-crash
+        title: Worker Crash / Unhealthy Node Detected
+        condition: C
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              expr: taskflow_workers_unhealthy
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+              expression: A
+              type: threshold
+              refId: C
+        for: 30s
+        annotations:
+          summary: "One or more TaskFlow workers missed heartbeats"
+        labels:
+          severity: critical
+
+      - uid: taskflow-dlq-growth
+        title: Dead-Letter Queue Growth
+        condition: C
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              expr: taskflow_dlq_jobs
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+              expression: A
+              type: threshold
+              refId: C
+        for: 1m
+        annotations:
+          summary: "Jobs present in TaskFlow Dead-Letter Queue"
+        labels:
+          severity: warning

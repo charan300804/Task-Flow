@@ -191,9 +191,12 @@ services:
     container_name: taskflow-prometheus
     restart: always
     volumes:
-      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
     ports:
       - "9090:9090"
+    depends_on:
+      - backend
 
   grafana:
     image: grafana/grafana:10.3.3
@@ -203,10 +206,12 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: adminpassword
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_UNIFIED_ALERTING_ENABLED: "true"
     volumes:
-      - ./infrastructure/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
-      - ./infrastructure/monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
-      - ./infrastructure/monitoring/grafana/dashboards/taskflow_dashboard.json:/var/lib/grafana/dashboards/taskflow_dashboard.json
+      - ./infrastructure/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infrastructure/monitoring/grafana/alerting:/etc/grafana/provisioning/alerting:ro
+      - ./infrastructure/monitoring/grafana/dashboards/taskflow_dashboard.json:/var/lib/grafana/dashboards/taskflow_dashboard.json:ro
     ports:
       - "3001:3000"
     depends_on:

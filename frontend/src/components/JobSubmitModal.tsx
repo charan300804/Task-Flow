@@ -19,6 +19,8 @@ export const JobSubmitModal: React.FC<JobSubmitModalProps> = ({
   const [maxRetries, setMaxRetries] = useState<number>(3);
   const [timeoutSeconds, setTimeoutSeconds] = useState<number>(300);
   const [idempotencyKey, setIdempotencyKey] = useState<string>('');
+  const [stepName, setStepName] = useState<string>('');
+  const [dependsOnInput, setDependsOnInput] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,12 +49,19 @@ export const JobSubmitModal: React.FC<JobSubmitModalProps> = ({
     }
 
     try {
+      const dependsOn = dependsOnInput
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
       const jobData: JobCreate = {
         job_type: jobType,
         priority: Number(priority),
         max_retries: Number(maxRetries),
         timeout_seconds: Number(timeoutSeconds),
-        payload
+        payload,
+        ...(stepName.trim() ? { step_name: stepName.trim() } : {}),
+        ...(dependsOn.length > 0 ? { depends_on: dependsOn } : {}),
       };
 
       await jobsApi.submitJob(jobData, idempotencyKey || undefined);
@@ -199,13 +208,36 @@ export const JobSubmitModal: React.FC<JobSubmitModalProps> = ({
             </div>
           </div>
 
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Idempotency Key (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g., req-uuid-12345"
+                value={idempotencyKey}
+                onChange={(e) => setIdempotencyKey(e.target.value)}
+                className="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm text-white font-mono placeholder:text-slate-600 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">DAG Step Name (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g., training"
+                value={stepName}
+                onChange={(e) => setStepName(e.target.value)}
+                className="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Idempotency Key (Optional)</label>
+            <label className="block text-xs text-slate-400 mb-1">Depends On Parent Job IDs (Optional, comma-separated)</label>
             <input
               type="text"
-              placeholder="e.g., req-uuid-12345"
-              value={idempotencyKey}
-              onChange={(e) => setIdempotencyKey(e.target.value)}
+              placeholder="e.g., 550e8400-e29b-41d4-a716-446655440000"
+              value={dependsOnInput}
+              onChange={(e) => setDependsOnInput(e.target.value)}
               className="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm text-white font-mono placeholder:text-slate-600 focus:outline-none"
             />
           </div>

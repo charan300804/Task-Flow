@@ -24,10 +24,24 @@ class Job(Base):
     result_location = Column(String(512), nullable=True)
     error_message = Column(Text, nullable=True)
     idempotency_key = Column(String(255), unique=True, nullable=True, index=True)
+    workflow_id = Column(String(36), nullable=True, index=True)
+    step_name = Column(String(120), nullable=True)
 
     # Relationships
     user = relationship("User", back_populates="jobs")
     attempts = relationship("JobAttempt", back_populates="job", cascade="all, delete-orphan", order_by="JobAttempt.attempt_number")
+    parent_edges = relationship(
+        "JobDependency",
+        foreign_keys="JobDependency.child_job_id",
+        back_populates="child_job",
+        cascade="all, delete-orphan",
+    )
+    child_edges = relationship(
+        "JobDependency",
+        foreign_keys="JobDependency.parent_job_id",
+        back_populates="parent_job",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         Index("idx_jobs_status_priority", "status", "priority"),

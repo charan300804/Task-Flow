@@ -5,6 +5,7 @@ import json
 import socket
 import signal
 import uuid
+import argparse
 import logging
 import threading
 from datetime import datetime, timezone
@@ -19,6 +20,16 @@ from app.core.redis import get_sync_redis_client
 from app.core.storage import storage_client
 from app.services.queue_service import SyncQueueService
 from app.services.lock_service import DistributedLock
+from app.services.dag_service import (
+    trigger_downstream_jobs_sync,
+    propagate_upstream_failure_sync,
+)
+from app.api.metrics import (
+    HAS_PROMETHEUS,
+    JOBS_COMPLETED_TOTAL,
+    JOB_EXECUTION_DURATION,
+    DLQ_ENTERED_TOTAL,
+)
 from app.models import Worker, Job, JobAttempt, WorkerStatus, JobStatus, JobType
 from app.tasks.ml_prediction import execute_ml_prediction_task
 from app.tasks.generic import (
@@ -215,7 +226,15 @@ class WorkerDaemon:
             if worker:
                 worker.jobs_completed += 1
 
+            # Trigger any downstream DAG child jobs whose parents have all succeeded
+            trigger_downstream_jobs_sync(db, self.queue_service, str(job.id))
+
             db.commit()
+            if HAS_PROMETHEUS:
+                if JOBS_COMPLETED_TOTAL is not None:
+                    JOBS_COMPLETED_TOTAL.labels(job_type=job.job_type.value, status=JobStatus.SUCCESS.value).inc()
+                if JOB_EXECUTION_DURATION is not None:
+                    JOB_EXECUTION_DURATION.labels(job_type=job.job_type.value).observe(execution_time_ms / 1000.0)
             self.queue_service.ack_job(self.worker_id, raw_job)
             logger.info(f"Job {job.id} COMPLETED SUCCESSFULLY in {execution_time_ms} ms. Result: {result_loc}")
 
@@ -250,6 +269,13 @@ class WorkerDaemon:
                         logger.info(f"Job {job.id} scheduled for retry #{job.retry_count + 1} in {delay} seconds.")
                     else:
                         job.status = JobStatus.DEAD_LETTER
+                        job.completed_at = datetime.now(timezone.utc)
+                        propagate_upstream_failure_sync(db, str(job.id), JobStatus.DEAD_LETTER)
+                        if HAS_PROMETHEUS:
+                            if DLQ_ENTERED_TOTAL is not None:
+                                DLQ_ENTERED_TOTAL.inc()
+                            if JOBS_COMPLETED_TOTAL is not None:
+                                JOBS_COMPLETED_TOTAL.labels(job_type=job.job_type.value, status=JobStatus.DEAD_LETTER.value).inc()
                         logger.warning(f"Job {job.id} exhausted max retries ({job.max_retries}). Moved to DEAD_LETTER queue.")
 
                     # Update attempt record
@@ -322,6 +348,17 @@ class WorkerDaemon:
         logger.info(f"Worker {self.worker_id} stopped gracefully.")
 
 if __name__ == "__main__":
-    worker_id_arg = sys.argv[1] if len(sys.argv) > 1 else None
-    daemon = WorkerDaemon(worker_id=worker_id_arg)
+    parser = argparse.ArgumentParser(description="TaskFlow Distributed Worker Daemon")
+    parser.add_argument("positional_worker_id", nargs="?", default=None)
+    parser.add_argument("--worker-id", dest="worker_id", default=None)
+    parser.add_argument("--capabilities", dest="capabilities", default=None)
+    args = parser.parse_args()
+
+    effective_worker_id = args.worker_id or args.positional_worker_id
+    effective_caps = (
+        [c.strip().upper() for c in args.capabilities.split(",") if c.strip()]
+        if args.capabilities
+        else None
+    )
+    daemon = WorkerDaemon(worker_id=effective_worker_id, capabilities=effective_caps)
     daemon.start()
